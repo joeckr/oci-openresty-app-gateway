@@ -1,135 +1,134 @@
 # OCI OpenResty Gateway
 
-This repository builds a hardened, rootless **OpenResty OIDC Gateway** container image (`ghcr.io/joeckr/openresty`) compliant with modern rootless container standards and Kubernetes Pod Security Standards (`restricted`).
+A hardened, rootless **OpenResty OIDC Gateway** container image (`ghcr.io/joeckr/openresty`) built on `openresty:1.31.8.1-alpine-slim` with `lua-resty-openidc`, paired with a reusable Helm chart (`deploy/helm/`) compliant with rootless container standards and Kubernetes Pod Security Standards (`restricted`).
 
-## Purpose
-
-Standard `openresty` images run as `root` by default, do not bundle OpenID Connect (OIDC) Lua modules in the minimal `alpine-slim` variant, and require permission adjustments to run under arbitrary non-root UIDs in restricted Kubernetes and rootless Podman environments.
-
-This project provides:
-- A multi-stage build that compiles `lua-resty-openidc` (and its dependencies `lua-resty-http`, `lua-resty-session`, and `lua-resty-jwt`) in `openresty:alpine-fat` and copies only the Lua runtime libraries into `openresty:alpine-slim`.
-- Pre-configured OpenID Connect (OIDC) authentication for browser sessions and OAuth 2.0 Bearer token introspection for API clients.
-- Rootless, non-root execution (`USER 1031`, GID `0` permissions `g+rwX`) listening on unprivileged port `8080`.
-- Dynamic DNS resolver discovery and configuration templating at container startup via `entrypoint.sh`.
+---
 
 ## Features
 
 - **Dual OIDC Authentication Modes**:
-  - **Web App Flow**: Browser requests are authenticated via the OIDC Authorization Code flow (`resty.openidc.authenticate`) backed by an Nginx shared-memory session store (`lua_shared_dict sessions 10m`).
-  - **API Bearer Token Validation**: Requests containing an `Authorization: Bearer <token>` or `Accept: application/json` header validate tokens locally via JWKS signature verification (`resty.openidc.bearer_jwt_verify`), avoiding latency-heavy network round-trips to the IdP. Opaque tokens can also be validated via OAuth 2.0 token introspection (`OIDC_BEARER_VALIDATION_METHOD=introspect`). Validated tokens are exported to `$backend_auth_token`.
-  - **CORS Preflight Pass-Through**: `OPTIONS` requests immediately return `200 OK` prior to OIDC checks.
-  - **RP-Initiated Logout**: Built-in `/logout` and `/logged_out/` endpoints (`src/logout.conf`).
-- **Rootless & Hardened Image Design**: Runs without root privileges (`USER 1031`) and handles arbitrary runtime UIDs (`chgrp -R 0` and `chmod -R g+rwX`) under restricted Pod Security Standards.
-- **Minimal Alpine Footprint**: Uses a multi-stage build to keep the final image based on `openresty:<version>-alpine-slim` without shipping compiler toolchains or Luarocks build dependencies.
-- **Dynamic Resolver Configuration**: Automatically resolves the container's nameserver from `/etc/resolv.conf` (or uses `NGINX_RESOLVER`) at startup.
-- **Modular Routing**: Includes `/etc/nginx/oidc/*.conf` so static assets (`src/client.conf`) or reverse-proxy upstream routes can be mounted or extended cleanly.
-
-## Repository Structure
-
-- `Dockerfile`: Multi-stage Dockerfile building the hardened OpenResty OIDC gateway image.
-- `src/entrypoint.sh`: Startup script that detects `NGINX_RESOLVER`, renders configuration templates with `envsubst`, and launches OpenResty.
-- `src/nginx.conf`: Core OpenResty configuration defining non-root temp paths under `/tmp/nginx/*`, shared session memory (`sessions`), and environment variable passthrough.
-- `src/oidc.conf`: Server block on port `8080` implementing Lua OIDC authentication and Bearer token introspection.
-- `src/client.conf`: Default static location block (`/`) serving `/usr/share/nginx/html`.
-- `src/logout.conf`: OIDC `/logout` and `/logged_out/` location blocks.
-- `src/index.html`: Default placeholder landing page.
-- `compose.yml`: Local Podman/Docker Compose stack for building and testing the gateway image.
-- `compose.upstream.yml`: Baseline Compose configuration using the unmodified upstream OpenResty image.
-- `mise.toml`: Task runner definitions for local builds, compose workflows, linting, and Trivy security scans.
-- `.github/workflows/`: Automated CI/CD workflows for linting, security auditing, and multi-arch image releases.
-
-## Configuration & Environment Variables
-
-The gateway is configured at runtime via environment variables passed to the container:
-
-| Variable | Default | Description |
-|---|---|---|
-| `OIDC_ENABLED` | *(unset)* | Set to `"true"` to enforce OIDC authentication and Bearer introspection. When unset or not `"true"`, requests bypass OIDC checks. |
-| `OIDC_ISSUER` | *(required when enabled)* | Base OIDC issuer URL (e.g., `https://idp.example.com/realms/main`). `/.well-known/openid-configuration` is appended automatically. |
-| `OIDC_CLIENT_ID` | *(required when enabled)* | OIDC relying party client ID. |
-| `OIDC_CLIENT_SECRET` | *(required when enabled)* | OIDC relying party client secret. |
-| `OIDC_REDIRECT_URI` | *(required when enabled)* | Base application URL (e.g., `https://app.example.com`). `/redirect_uri` and `/logged_out` are appended automatically. |
-| `OIDC_SSL_VERIFY` | *(required when enabled)* | Set to `"yes"` or `"no"` to control TLS certificate verification against the OIDC discovery/token endpoints. |
-| `OIDC_SESSION_SECRET` | *(required when enabled)* | Secret string used by `lua-resty-session` to encrypt session cookies. |
-| `OIDC_COOKIE_SECURE` | `"false"` | Set to `"true"` to mark session cookies `Secure` (HTTPS-only). |
-| `OIDC_BEARER_VALIDATION_METHOD` | `"jwt"` | Method for validating Bearer tokens: `"jwt"` (local signature & claims validation via JWKS) or `"introspect"` (outbound OAuth 2.0 introspection call). |
-| `NGINX_RESOLVER` | First `nameserver` in `/etc/resolv.conf` | DNS resolver IP injected into `resolver ${NGINX_RESOLVER} valid=30s;`. |
-
-## Security & Hardened Image Architecture
-
-Modern hardened Kubernetes environments enforce strict runtime constraints under the **Pod Security Admission (PSA)** `restricted` profile:
-
-- **Must Run As Non-Root**: The image runs as `USER 1031` so it never executes as UID `0` (and avoids Nginx's root `chown()` behavior on temp directories).
-- **Arbitrary Dynamic UIDs**: Runtime configuration and temp directories (`/tmp/nginx`, `/var/run/openresty`, `/usr/local/openresty/nginx/logs`, `/usr/local/openresty/nginx/conf`, `/etc/nginx/conf.d`) are assigned to group `0` (`chgrp -R 0`) with group read/write/execute permissions (`chmod -R g+rwX`).
-- **Unprivileged Ports**: OpenResty listens on port `8080` (`> 1024`), allowing all Linux capabilities (`ALL`, including `NET_BIND_SERVICE` and `CHOWN`) to be dropped.
-- **Ephemeral PID & Temp Paths**: PID file (`/tmp/nginx.pid`) and temp directories (`/tmp/nginx/*`) reside in `/tmp` to support read-only root filesystems when `/tmp` and config directories are mounted as writable volumes.
-
-### Compliance Matrix
-
-| Security Dimension | Restricted Standard Requirement | Implementation in This Repo |
-|---|---|---|
-| **Build Execution** | Unprivileged / rootless builder compatible | Multi-stage build runs cleanly via rootless Podman/Buildah (`mise run build`) |
-| **User ID** | Non-root UID (`runAsNonRoot: true`) / dynamic UID | `USER 1031` in `Dockerfile` |
-| **Group Permissions** | GID `0` (`root` group) with `g+rwX` | `chgrp -R 0` & `chmod -R g+rwX` on runtime & config paths |
-| **Port Binding** | Unprivileged (`> 1024`) | Listens on port `8080` (`EXPOSE 8080`) |
+  - **Web App Flow**: Browser requests authenticate via OIDC Authorization Code flow (`resty.openidc.authenticate`) backed by an Nginx shared-memory session store (`lua_shared_dict sessions 10m`).
+  - **API Bearer Token Validation**: Requests carrying `Authorization: Bearer <token>` or `Accept: application/json` validate tokens locally via JWKS (`resty.openidc.bearer_jwt_verify`, default) or via OAuth 2.0 token introspection (`OIDC_BEARER_VALIDATION_METHOD=introspect`), exporting validated tokens to `$backend_auth_token`.
+  - **CORS Preflight & RP-Initiated Logout**: `OPTIONS` requests pass through with `200 OK`, and `/logout` / `/logged_out/` endpoints are built in (`src/logout.conf`).
+- **Rootless Multi-Stage Alpine Image**:
+  - Installs `lua-resty-openidc` (`lua-resty-http`, `lua-resty-session`, `lua-resty-jwt`) in `openresty:alpine-fat` and copies only Lua runtime libraries into `openresty:alpine-slim`.
+  - Executes as `USER 1031` with GID `0` (`g+rwX`) permissions on runtime/config paths, listens on port `8080`, auto-discovers `NGINX_RESOLVER` from `/etc/resolv.conf`, and includes modular `/etc/nginx/oidc/*.conf` routing.
+- **Reusable Helm Chart (`deploy/helm/`)**:
+  - Deploys `openresty-gateway` with Kubernetes PSS `restricted` defaults (`runAsNonRoot: true`, `fsGroup: 1031`, `capabilities.drop: ["ALL"]`, `seccompProfile: RuntimeDefault`, `automountServiceAccountToken: false`) and flexible `existingSecret` / chart-managed secret wiring.
+- **Structured Documentation (`docs/`)**:
+  - Dedicated guides for Helm chart consumption, hardened security architecture, and 3-tier validation.
+- **Environment & Tooling (`mise` & `hk`)**:
+  - `mise.toml`: Pinned tool versions (`helm`, `trivy`, `hadolint`, `shellcheck`, `betterleaks`, `addlicense`, `actionlint`, `zizmor`, `hk`, `pkl`, `tombi`, `yamllint`) and task aliases.
+  - `hk.pkl`: Git hooks and checks enforcing Conventional Commits, branch protection, secret scanning, Dockerfile/shell/Helm linting, Trivy IaC config scanning, and workflow security audits.
+- **GitHub Actions CI (`.github/workflows/`)**:
+  - Reusable workflows powered by [`joeckr/ci-templates`](https://github.com/joeckr/ci-templates) (`v1.25.0`):
+    - `lint.yml`: `actionlint`, `commitlint`, `hadolint`, and `shellcheck`.
+    - `security.yml`: `betterleaks`, `sbom`, `trivy-fs`, `trivy-config` (`deploy/`), and `zizmor`.
+    - `trivy-image.yml`: Scheduled weekly CVE scan of `ghcr.io/joeckr/openresty:latest`.
+    - `release.yml` & `test_release.yml`: Automated Semantic Versioning (including Dependabot bumps), `deploy/helm/Chart.yaml` version syncing, multi-arch OCI image builds/attestations, and PR dry-run checks.
+    - `cleanup-ghcr.yml` & `dependabot-auto-merge.yml`: Scheduled GHCR untagged package cleanup and automated Dependabot PR merging.
 
 ---
 
-## Local Testing & Development
+## Documentation
 
-### 1. Build and Run with Podman Compose (`compose.yml`)
+Extended guides live under [`docs/`](docs/README.md):
 
-```sh
-# Build and start the gateway container
-mise run compose
-# or: podman compose up -d --build
+- [Helm Chart & Configuration](docs/chart.md) — Consuming the image and Helm chart from `lab-*` repos, OIDC & Bearer token environment variables, `existingSecret` wiring, and chart values.
+- [Security & Hardened Architecture](docs/security.md) — Multi-stage rootless Dockerfile design, `USER 1031` / GID `0`, PSS `restricted` compliance matrix, and hardened Podman setup.
+- [Testing & Validation](docs/testing.md) — 3-tier validation across Compose (`compose.yml`/`compose.upstream.yml`), `podman play kube`, live Kubernetes `helm install`, and Trivy scanning.
 
-# View container logs
-mise run logs
-# or: podman compose logs -f
+---
 
-# Verify connectivity (with OIDC_ENABLED unset, returns index.html)
-curl http://localhost:8080
+## Directory Structure
 
-# Stop the stack
-mise run down
-# or: podman compose down
-```
-
-### 2. Baseline Upstream Comparison (`compose.upstream.yml`)
-
-To compare against the unmodified upstream `openresty/openresty:1.27.1.2-alpine-fat` image:
-
-```sh
-podman compose -f compose.upstream.yml up -d
-podman compose -f compose.upstream.yml down
-```
-
-### 3. Linting & Security Scanning
-
-```sh
-# Run pre-commit and linter checks (hadolint, shellcheck, actionlint, zizmor, etc.)
-mise run hk
-
-# Build local test image and scan with Trivy
-mise run trivy-fs
-mise run trivy-i
+```text
+.
+├── .github/
+│   ├── dependabot.yml
+│   ├── FUNDING.yml
+│   └── workflows/
+│       ├── cleanup-ghcr.yml         # Weekly GHCR untagged image cleanup
+│       ├── dependabot-auto-merge.yml
+│       ├── lint.yml                 # actionlint, commitlint, hadolint, shellcheck
+│       ├── release.yml              # Semantic release and multi-arch OCI image build
+│       ├── security.yml             # betterleaks, sbom, trivy-fs, trivy-config, zizmor
+│       ├── test_release.yml         # PR dry-run for release, Helm packaging, and OCI build
+│       └── trivy-image.yml          # Weekly CVE scan of published image
+├── deploy/
+│   └── helm/
+│       ├── Chart.yaml               # Helm chart definition (openresty-gateway)
+│       ├── values.yaml              # Default configuration values
+│       ├── .helmignore              # Ignore rules for chart packaging
+│       └── templates/               # Kubernetes manifests (Deployment, Service, Secret)
+├── docs/
+│   ├── README.md                    # Documentation index
+│   ├── chart.md                     # Chart usage, OIDC env vars, and secret wiring
+│   ├── security.md                  # Rootless architecture, PSS compliance, and Podman setup
+│   └── testing.md                   # 3-tier validation and Trivy scanning guide
+├── src/
+│   ├── client.conf                  # Default static location block (/) serving /usr/share/nginx/html
+│   ├── entrypoint.sh                # Resolver discovery, envsubst templating, OpenResty launcher
+│   ├── index.html                   # Default landing page (/usr/share/nginx/html/index.html)
+│   ├── logout.conf                  # OIDC /logout and /logged_out/ location blocks
+│   ├── nginx.conf                   # Core OpenResty config with /tmp/nginx/* temp paths
+│   └── oidc.conf                    # Port 8080 server block with Lua OIDC & Bearer validation
+├── Dockerfile                       # Multi-stage openresty:1.31.8.1-alpine-slim OIDC gateway
+├── compose.yml                      # Local Compose stack building and running the gateway
+├── compose.upstream.yml             # Baseline Compose stack using upstream openresty-alpine-fat
+├── hk.pkl                           # hk git hooks and checks configuration
+├── mise.toml                        # Mise tools and tasks
+├── trivy.yaml                       # Trivy config loading .trivyignore.yaml
+├── .trivyignore.yaml                # Scoped KSV-0014 suppression for templates/deployment.yaml
+└── README.md
 ```
 
 ---
 
-## Mise Tasks Quick Reference
+## Quick Start & Tasks
+
+### Setup
+
+```bash
+# Install tools, git hooks, and repository settings
+mise run install
+```
+
+### Available Tasks
+
+Run tasks with `mise run <task>`:
 
 | Task | Description | Command |
 |---|---|---|
-| `install` | Install Git hooks (`pre-commit` and `commit-msg`). | `hk install --mise` |
-| `hk` (or `check`) | Run all repository pre-commit and formatting checks. | `hk check --all` |
-| `build` | Build local test container image for `linux/amd64`. | `podman buildx build --platform linux/amd64 -t ghcr.io/joeckr/openresty:test . --load` |
-| `compose` | Build and run the gateway image in Podman Compose. | `podman compose up -d --build` |
-| `down` | Stop and remove the Podman Compose stack. | `podman compose down` |
-| `logs` | Follow logs from the Podman Compose stack. | `podman compose logs -f` |
-| `trivy-fs` | Scan repository filesystem for security vulnerabilities. | `trivy fs .` |
-| `trivy-i` | Scan the built container image with Trivy. | `trivy image ghcr.io/joeckr/openresty:test` |
+| `install` | Install tools, set up git hooks, and apply GitHub repo settings | `hk install --mise` (depends on `repo-settings`) |
+| `repo-settings` | Enable delete-branch-on-merge, security alerts, and branch ruleset via `gh` | `gh repo edit ...` |
+| `hk` (or `check`) | Run all linters and hook checks | `hk check --all` |
+| `build` | Build local test container image for `linux/amd64` | `podman buildx build --platform linux/amd64 -t ghcr.io/joeckr/openresty:test . --load` |
+| `compose` | Build and start local container stack with Podman Compose | `podman compose up -d --build` |
+| `down` | Stop local Podman Compose stack | `podman compose down` |
+| `logs` | View Podman Compose logs | `podman compose logs -f` |
+| `play` | Render chart and test manifests locally with Podman Play Kube | `podman play kube rendered.yaml --publish-all` |
+| `play-d` | Stop and remove Podman Play Kube pods | `podman play kube rendered.yaml --down` |
+| `helm-d` | Build Helm chart dependencies | `helm dependency build deploy/helm/` |
+| `helm-l` | Lint Helm chart | `helm lint deploy/helm/` |
+| `helm-t` | Render Helm chart templates to `rendered.yaml` | `helm template test deploy/helm/ > rendered.yaml` |
+| `helm-i` | Install Helm chart to current Kubernetes cluster | `helm install test deploy/helm/` |
+| `helm-u` | Uninstall Helm chart release from cluster | `helm uninstall test` |
+| `trivy-config` | Scan `deploy/` for IaC misconfigurations | `trivy config --severity CRITICAL,HIGH --exit-code 1 deploy` |
+| `trivy-fs` | Scan repository filesystem for security vulnerabilities | `trivy fs .` |
+| `trivy-i` | Build and scan the container image with Trivy | `trivy image ghcr.io/joeckr/openresty:test` |
+
+---
+
+## Conventional Commits & Releases
+
+Commits must follow the [Conventional Commits](https://www.conventionalcommits.org/) specification:
+- `feat: add new feature` -> Triggers a **minor** release (e.g., `v0.3.0` -> `v0.4.0`).
+- `fix: resolve issue` -> Triggers a **patch** release (e.g., `v0.3.0` -> `v0.3.1`).
+- `feat!: breaking change` -> Triggers a **major** release.
+- `chore:`, `docs:`, `ci:`, `test:`, `refactor:` -> Maintenance changes (no release bump).
+
+Upon merging to `main`, the `release.yml` workflow automatically computes the next version, updates `version` and `appVersion` in `deploy/helm/Chart.yaml`, creates a Git tag, publishes a GitHub Release, and builds and pushes the signed multi-arch `ghcr.io/joeckr/openresty` OCI image.
 
 ## Support
 

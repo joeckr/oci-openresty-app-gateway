@@ -1,0 +1,13 @@
+# Scoped Trivy misconfiguration suppressions for deploy/helm/.
+misconfigurations:
+  - id: KSV-0014
+    paths:
+      - "helm/templates/deployment.yaml"
+      - "templates/deployment.yaml"
+      - "deploy/helm/templates/deployment.yaml"
+    statement: >-
+      src/entrypoint.sh renders nginx.conf.template -> /usr/local/openresty/nginx/conf/nginx.conf
+      and oidc.conf.template -> /etc/nginx/conf.d/oidc.conf at startup inside directories that also
+      contain baked-in files (mime.types, nginx.conf.template, oidc.conf.template). Mounting emptyDirs
+      over those directories would mask the templates and mime.types, so readOnlyRootFilesystem remains
+      false until the image separates runtime-generated config paths.
