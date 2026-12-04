@@ -1,6 +1,6 @@
 # OCI OpenResty Gateway
 
-A hardened, rootless **OpenResty OIDC Gateway** container image (`ghcr.io/joeckr/openresty`) built on `openresty:1.31.8.1-alpine-slim` with `lua-resty-openidc`, paired with a reusable Helm chart (`deploy/helm/`) compliant with rootless container standards and Kubernetes Pod Security Standards (`restricted`).
+A hardened, rootless **OpenResty OIDC Gateway** container image (`ghcr.io/joeckr/openresty`) built on `openresty:1.31.8.1-alpine-slim` with `lua-resty-openidc` and `curl`, paired with a reference Helm chart (`deploy/helm/`) compliant with rootless container standards and Kubernetes Pod Security Standards (`restricted`).
 
 ---
 

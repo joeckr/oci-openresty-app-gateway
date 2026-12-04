@@ -1,15 +1,15 @@
-# Helm Chart & Configuration
+# Reference Helm Chart & Configuration
 
-The reusable Helm chart in [`deploy/helm/`](../deploy/helm/) deploys the hardened **OCI OpenResty Gateway** (`ghcr.io/joeckr/openresty`) to Kubernetes (and renders cleanly to Podman Play Kube) with Pod Security Standards (`restricted`) defaults and flexible secret wiring.
+The reference Helm chart in [`deploy/helm/`](../deploy/helm/) demonstrates deploying the hardened **OCI OpenResty Gateway** (`ghcr.io/joeckr/openresty`) to Kubernetes (and renders cleanly to Podman Play Kube) with Pod Security Standards (`restricted`) defaults, HTTP `livenessProbe`/`readinessProbe` checks on `/`, and flexible secret wiring.
+
+> **Note**: This chart is maintained as a **reference chart only** — CI validates packaging via `dry-run: true` in both `test_release.yml` and `release.yml`, and does not publish the chart to GHCR.
 
 ---
 
 ## Consuming from `lab-*` Repositories
 
-Lab service repositories can consume this gateway in two ways:
-
 1. **Directly referencing the OCI image** (`ghcr.io/joeckr/openresty:<version>`) in a custom workload or `compose.yml`, mounting route or reverse-proxy snippets into `/etc/nginx/oidc/*.conf` (included automatically by `src/oidc.conf` alongside `src/client.conf` and `src/logout.conf`). Downstream locations can forward the validated `$backend_auth_token` variable to upstream APIs.
-2. **Deploying or wrapping the reusable Helm chart** (`deploy/helm/`, chart name `openresty-gateway`):
+2. **Using [`deploy/helm/`](../deploy/helm/) as a reference template** (`openresty-gateway`, including configurable `app.livenessProbe` and `app.readinessProbe` on port `8080`):
    - Chart metadata (`version` and `appVersion` in [`deploy/helm/Chart.yaml`](../deploy/helm/Chart.yaml)) is automatically kept in sync with semantic releases.
    - When `app.tag` is left empty (`""`), the Deployment defaults to `.Chart.AppVersion`, keeping the container image tag aligned with the chart version.
 

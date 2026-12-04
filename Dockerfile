@@ -7,7 +7,7 @@ FROM docker.io/openresty/openresty:1.31.8.1-alpine-slim
 # hadolint ignore=DL3018
 RUN apk update && \
     apk upgrade && \
-    apk add --no-cache ca-certificates gettext bash
+    apk add --no-cache ca-certificates gettext bash curl
 
 COPY --from=fat /usr/local/openresty/luajit/lib/lua/5.1 /usr/local/openresty/luajit/lib/lua/5.1
 COPY --from=fat /usr/local/openresty/luajit/share/lua/5.1 /usr/local/openresty/luajit/share/lua/5.1
