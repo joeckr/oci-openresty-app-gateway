@@ -92,7 +92,7 @@ See [`deploy/helm/values.yaml`](../deploy/helm/values.yaml) for the complete def
 | `app.env` | `[{ name: OIDC_ENABLED, value: "false" }]` | Non-sensitive container environment variables. |
 | `app.resources.limits` | `cpu: 250m`, `memory: 256Mi` | Container CPU and memory limits. |
 | `app.podSecurityContext` | `runAsNonRoot: true`, `fsGroup: 1031`, `seccompProfile: RuntimeDefault` | Pod-level PSS `restricted` security context (image sets `USER 1031`). |
-| `app.securityContext` | `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: false`, `capabilities.drop: [ALL]` | Container-level security context (see [Security](security.md) for `readOnlyRootFilesystem` rationale). |
+| `app.securityContext` | `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities.drop: [ALL]` | Container-level security context (`emptyDir` mounts provided for `/tmp` and `/var/run/openresty`). |
 | `app.podAnnotations` | `{}` | Optional additional pod template annotations. |
 | `app.tolerations` | `control-plane` & `master` `NoSchedule` | Default single-node / lab cluster tolerations. |
 | `service.name` | `openresty-gateway` | Kubernetes `Service` name. |

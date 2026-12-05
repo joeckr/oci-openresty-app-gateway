@@ -24,7 +24,7 @@ The Helm chart in [`deploy/helm/`](../deploy/helm/) enforces hardened pod defaul
 - **No Privilege Escalation**: `securityContext.allowPrivilegeEscalation: false`.
 - **RuntimeDefault Seccomp**: `podSecurityContext.seccompProfile.type: RuntimeDefault`.
 - **Credential Protection**: `automountServiceAccountToken: false` on the pod spec.
-- **Read-Only Root Filesystem (`KSV-0014`)**: `securityContext.readOnlyRootFilesystem` is intentionally kept `false` and scoped in [`.trivyignore.yaml`](../.trivyignore.yaml) (loaded via [`trivy.yaml`](../trivy.yaml)) to `templates/deployment.yaml`. `src/entrypoint.sh` renders `nginx.conf.template` -> `/usr/local/openresty/nginx/conf/nginx.conf` (co-located with baked-in `mime.types` and `nginx.conf.template`) and `oidc.conf.template` -> `/etc/nginx/conf.d/oidc.conf` (co-located with `oidc.conf.template`). Mounting `emptyDir` volumes over those directories would mask the templates and `mime.types`.
+- **Read-Only Root Filesystem (`KSV-0014`)**: `securityContext.readOnlyRootFilesystem` is set to `true`. `src/entrypoint.sh` renders `nginx.conf.template` and `oidc.conf.template` into `/tmp/nginx/conf/` (launching `openresty -c /tmp/nginx/conf/nginx.conf`), and the Helm chart mounts `emptyDir` volumes at `/tmp` and `/var/run/openresty`.
 
 ### Compliance Matrix
 
@@ -38,7 +38,7 @@ The Helm chart in [`deploy/helm/`](../deploy/helm/) enforces hardened pod defaul
 | **Seccomp Profile** | `RuntimeDefault` or `Localhost` | `seccompProfile: { type: RuntimeDefault }` |
 | **Service Account Token** | Disabled unless required | `automountServiceAccountToken: false` in pod spec |
 | **Port Binding** | Unprivileged (`> 1024`) | Listens on port `8080` (`EXPOSE 8080`) |
-| **Root Filesystem** | Scoped exception (`KSV-0014`) | `readOnlyRootFilesystem: false` (documented in `.trivyignore.yaml` because `entrypoint.sh` writes rendered configs alongside baked-in templates and `mime.types`) |
+| **Root Filesystem** | Read-only (`KSV-0014`) | `readOnlyRootFilesystem: true` with `emptyDir` mounts on `/tmp` and `/var/run/openresty` |
 
 ---
 

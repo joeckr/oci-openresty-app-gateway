@@ -1,4 +1,0 @@
-# Trivy configuration — automatically loaded from repository root.
-# Points Trivy at the structured YAML ignore file so local runs (hk / mise)
-# and CI (trivy-config.yml) apply identical scoped suppressions.
-ignorefile: .trivyignore.yaml

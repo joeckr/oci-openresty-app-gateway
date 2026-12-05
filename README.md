@@ -78,8 +78,6 @@ Extended guides live under [`docs/`](docs/README.md):
 ├── compose.upstream.yml             # Baseline Compose stack using upstream openresty-alpine-fat
 ├── hk.pkl                           # hk git hooks and checks configuration
 ├── mise.toml                        # Mise tools and tasks
-├── trivy.yaml                       # Trivy config loading .trivyignore.yaml
-├── .trivyignore.yaml                # Scoped KSV-0014 suppression for templates/deployment.yaml
 └── README.md
 ```
 

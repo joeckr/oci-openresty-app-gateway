@@ -64,3 +64,13 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: openresty-run
+              mountPath: /var/run/openresty
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: openresty-run
+          emptyDir: {}
